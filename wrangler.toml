@@ -1,0 +1,23 @@
+name = "trialline"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+# One Durable Object per phone call. It holds the ConversationRelay WebSocket,
+# so every message from Twilio gets its own CPU budget and the call state
+# lives in memory only for as long as the call lasts.
+[[durable_objects.bindings]]
+name = "CALL_SESSION"
+class_name = "CallSession"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CallSession"]
+
+[vars]
+GEMINI_MODEL = "gemini-flash-latest"
+SEARCH_RADIUS_MILES = "75"
+
+# Secrets (set in the Cloudflare dashboard or with `wrangler secret put`):
+#   GEMINI_API_KEY     Google AI Studio key
+#   TWILIO_AUTH_TOKEN  used to check that webhook requests really come from Twilio
+#   RELAY_SECRET       any long random string; signs the WebSocket URL handed to Twilio
