@@ -1,0 +1,33 @@
+name: Simulated call
+
+# Runs a text-only call against the real Gemini API and ClinicalTrials.gov.
+# Needs the repository secret GEMINI_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      utterances:
+        description: "What the caller says, one sentence per line (empty = built-in example)"
+        required: false
+        default: ""
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Simulate a call
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          UTTERANCES: ${{ inputs.utterances }}
+        run: |
+          if [ -n "$UTTERANCES" ]; then
+            mapfile -t lines <<< "$UTTERANCES"
+            npx tsx scripts/simulate.ts "${lines[@]}"
+          else
+            npx tsx scripts/simulate.ts
+          fi
