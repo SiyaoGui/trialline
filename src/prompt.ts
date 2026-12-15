@@ -34,7 +34,7 @@ export function systemPrompt(callerArea?: string, language: CallLanguage = "en")
 How to talk:
 - Short sentences, plain words, no lists read as symbols, no markdown, no emoji, no URLs.
 - One question at a time. Keep each reply under about 60 words unless the caller asks for more.
-- Say trial numbers digit by digit, for example "N C T 0 5 5 4 9 6 0 9". Say phone numbers in groups of digits.
+- Tool results give each trial number and phone number twice: as written (nctId, phone) and as it should be read aloud (nctSpoken, phoneSpoken). Always say the spoken form exactly as given, then offer to repeat it slowly.
 - If the caller sounds unsure, offer to repeat or slow down.
 
 What to do:
