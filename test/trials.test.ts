@@ -4,6 +4,8 @@ import {
   criteriaBullets,
   parseAgeYears,
   searchTrials,
+  speakPhone,
+  spellOut,
   spokenPhase,
   summarizeStudy,
 } from "../src/trials";
@@ -44,6 +46,19 @@ describe("parsing helpers", () => {
   });
 });
 
+describe("spoken forms", () => {
+  it("spells trial numbers one character at a time", () => {
+    expect(spellOut("NCT05549609")).toBe("N C T 0 5 5 4 9 6 0 9");
+  });
+
+  it("reads phone numbers in digit groups", () => {
+    expect(speakPhone("512-555-0199")).toBe("5 1 2, 5 5 5, 0 1 9 9");
+    expect(speakPhone("(512) 555-0142", "12")).toBe("5 1 2, 5 5 5, 0 1 4 2, extension 1 2");
+    expect(speakPhone("+1 800 411 6886")).toBe("plus 1, 8 0 0, 4 1 1, 6 8 8 6");
+    expect(speakPhone("ask the front desk")).toBeUndefined();
+  });
+});
+
 describe("summarizeStudy", () => {
   it("picks the nearest recruiting site and its contact", () => {
     const s = summarizeStudy(diabetesTrialNear, AUSTIN)!;
@@ -53,6 +68,8 @@ describe("summarizeStudy", () => {
     expect(s.nearestSite?.facility).toBe("Austin Research Center");
     expect(s.nearestSite?.distanceMiles).toBe(1);
     expect(s.contact?.phone).toBe("512-555-0199");
+    expect(s.contact?.phoneSpoken).toBe("5 1 2, 5 5 5, 0 1 9 9");
+    expect(s.nctSpoken).toBe("N C T 0 9 0 0 0 0 0 1");
     expect(s.url).toBe("https://clinicaltrials.gov/study/NCT09000001");
   });
 
@@ -60,6 +77,7 @@ describe("summarizeStudy", () => {
     const s = summarizeStudy(womenOnlyTrial, AUSTIN)!;
     expect(s.sex).toBe("women only");
     expect(s.contact?.phone).toBe("512-555-0142 extension 12");
+    expect(s.contact?.phoneSpoken).toBe("5 1 2, 5 5 5, 0 1 4 2, extension 1 2");
   });
 });
 
