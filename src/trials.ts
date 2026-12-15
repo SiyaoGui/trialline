@@ -55,7 +55,9 @@ export interface TrialSummary {
     place: string;
     distanceMiles?: number;
   };
-  contact?: { name?: string; phone?: string; email?: string };
+  /** The trial number as the voice should read it: "N C T 0 9 0 0 ...". */
+  nctSpoken: string;
+  contact?: { name?: string; phone?: string; phoneSpoken?: string; email?: string };
   url: string;
 }
 
@@ -145,11 +147,34 @@ export function criteriaBullets(text: string | undefined, section: "inclusion" |
     .map((line) => (line.length > 180 ? `${line.slice(0, 177)}...` : line));
 }
 
+/** "NCT05549609" -> "N C T 0 5 5 4 9 6 0 9", so text-to-speech never reads it as one big number. */
+export function spellOut(text: string): string {
+  return text.replace(/[^0-9A-Za-z]/g, "").toUpperCase().split("").join(" ");
+}
+
+/**
+ * Turns a registry phone number into groups of single digits, the way people
+ * read numbers out on the phone: "512-555-0199" -> "5 1 2, 5 5 5, 0 1 9 9".
+ * Keeps the grouping the registry used; a "+1" prefix becomes "plus 1".
+ * Returns undefined when the text has too few digits to be a phone number.
+ */
+export function speakPhone(phone: string, ext?: string): string | undefined {
+  const plus = phone.trim().startsWith("+");
+  const groups = phone.match(/\d+/g) ?? [];
+  if (groups.join("").length < 7) return undefined;
+  const spoken = groups.map((g) => g.split("").join(" "));
+  if (plus) spoken[0] = `plus ${spoken[0]}`;
+  let out = spoken.join(", ");
+  if (ext && /\d/.test(ext)) out += `, extension ${ext.replace(/\D/g, "").split("").join(" ")}`;
+  return out;
+}
+
 function pickContact(contacts: CtgContact[] | undefined): TrialSummary["contact"] | undefined {
   const c = (contacts ?? []).find((x) => x.phone) ?? (contacts ?? []).find((x) => x.email);
   if (!c) return undefined;
   const phone = c.phone ? (c.phoneExt ? `${c.phone} extension ${c.phoneExt}` : c.phone) : undefined;
-  return { name: c.name, phone, email: c.email };
+  const phoneSpoken = c.phone ? speakPhone(c.phone, c.phoneExt) : undefined;
+  return { name: c.name, phone, phoneSpoken, email: c.email };
 }
 
 export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false): TrialSummary | null {
@@ -181,6 +206,7 @@ export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false): 
   return {
     nctId,
     title: p.identificationModule?.briefTitle ?? nctId,
+    nctSpoken: spellOut(nctId),
     phase: spokenPhase(p.designModule?.phases),
     ages: agesText(elig.minimumAge, elig.maximumAge),
     sex: sexText(elig.sex),
