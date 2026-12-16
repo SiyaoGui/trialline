@@ -8,10 +8,28 @@ export interface ToolDeps {
   radiusMiles?: number;
 }
 
+/** Most searches a single call can reuse. A call rarely asks about more than a few conditions. */
+const MAX_CACHED_RESULTS = 20;
+
 /** Executes the function calls the model asks for. Errors come back as data so the model can explain them. */
 export function createToolRunner(deps: ToolDeps = {}): ToolRunner {
   const fetcher = deps.fetcher ?? fetch;
   const placeCache = new Map<string, Place | null>();
+  // Registry answers for this call only. Callers often ask again ("say that again", "what was the
+  // second one?") and the model then repeats the same search; reusing the answer skips a
+  // second registry round trip, so the caller waits less after the filler line. Errors are
+  // never cached, so a retry really retries. The runner lives as long as one call, so
+  // listings cannot go stale here.
+  const resultCache = new Map<string, Record<string, unknown>>();
+
+  function remember(key: string, value: Record<string, unknown>): Record<string, unknown> {
+    if (resultCache.size >= MAX_CACHED_RESULTS) {
+      const oldest = resultCache.keys().next().value;
+      if (oldest !== undefined) resultCache.delete(oldest);
+    }
+    resultCache.set(key, value);
+    return value;
+  }
 
   async function locate(text: unknown): Promise<Place | null> {
     if (typeof text !== "string" || !text.trim()) return null;
@@ -31,22 +49,28 @@ export function createToolRunner(deps: ToolDeps = {}): ToolRunner {
         }
         const age = typeof args.age === "number" && args.age > 0 && args.age < 120 ? args.age : undefined;
         const sex = args.sex === "male" || args.sex === "female" ? args.sex : undefined;
+        const key = JSON.stringify(["find", condition.toLowerCase(), place.lat, place.lon, age ?? null, sex ?? null]);
+        const cached = resultCache.get(key);
+        if (cached) return cached;
         const result = await searchTrials(
           { condition, near: place, radiusMiles: deps.radiusMiles ?? 75, age, sex, limit: 3 },
           fetcher,
         );
-        return {
+        return remember(key, {
           searchedNear: describePlace(place),
           radiusMiles: deps.radiusMiles ?? 75,
           ...result,
-        };
+        });
       }
       if (name === "trial_details") {
         const id = typeof args.nct_id === "string" ? args.nct_id.replace(/\s+/g, "") : "";
         const place = await locate(args.location);
+        const key = JSON.stringify(["details", id.toUpperCase(), place?.lat ?? null, place?.lon ?? null]);
+        const cached = resultCache.get(key);
+        if (cached) return cached;
         const trial = await getTrial(id, place ?? undefined, fetcher);
         if (!trial) return { error: `No trial found with number ${id}.` };
-        return { trial };
+        return remember(key, { trial });
       }
       return { error: `Unknown tool ${name}` };
     } catch (err) {
