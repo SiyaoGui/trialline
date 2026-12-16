@@ -90,4 +90,45 @@ describe("tool runner", () => {
     expect(await run("find_trials", { condition: "", location: "Austin" })).toHaveProperty("error");
     expect(await run("nope", {})).toEqual({ error: "Unknown tool nope" });
   });
+
+  it("reuses a search within the same call but retries after an error", async () => {
+    let registryCalls = 0;
+    let failNext = false;
+    const fetcher = (async (url: RequestInfo | URL) => {
+      const u = String(url);
+      if (u.includes("open-meteo")) {
+        return new Response(
+          JSON.stringify({ results: [{ name: "Austin", latitude: AUSTIN.lat, longitude: AUSTIN.lon, country: "United States", admin1: "Texas" }] }),
+        );
+      }
+      registryCalls++;
+      if (failNext) {
+        failNext = false;
+        return new Response("busy", { status: 503 });
+      }
+      return new Response(JSON.stringify({ studies: [diabetesTrialNear], totalCount: 1 }));
+    }) as typeof fetch;
+    const run = createToolRunner({ fetcher, radiusMiles: 50 });
+    const first = await run("find_trials", { condition: "Type 2 Diabetes", location: "Austin, Texas" });
+    const again = await run("find_trials", { condition: "type 2 diabetes ", location: "austin, texas" });
+    expect(again).toEqual(first);
+    expect(registryCalls).toBe(1);
+
+    // A different age is a different search.
+    await run("find_trials", { condition: "type 2 diabetes", location: "Austin, Texas", age: 70 });
+    expect(registryCalls).toBe(2);
+
+    // Failed lookups are not remembered.
+    failNext = true;
+    const failed = await run("find_trials", { condition: "asthma", location: "Austin, Texas" });
+    expect(failed).toHaveProperty("error");
+    const retried = await run("find_trials", { condition: "asthma", location: "Austin, Texas" });
+    expect(retried).not.toHaveProperty("error");
+    expect(registryCalls).toBe(4);
+
+    // A new call starts with an empty cache.
+    const nextCall = createToolRunner({ fetcher, radiusMiles: 50 });
+    await nextCall("find_trials", { condition: "type 2 diabetes", location: "Austin, Texas" });
+    expect(registryCalls).toBe(5);
+  });
 });
