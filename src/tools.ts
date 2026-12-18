@@ -1,3 +1,4 @@
+import { wholeArea } from "./areas";
 import { describePlace, geocode, type Place } from "./geo";
 import { getTrial, searchTrials } from "./trials";
 
@@ -43,12 +44,31 @@ export function createToolRunner(deps: ToolDeps = {}): ToolRunner {
       if (name === "find_trials") {
         const condition = typeof args.condition === "string" ? args.condition.trim() : "";
         if (!condition) return { error: "No condition given. Ask the caller which condition." };
-        const place = await locate(args.location);
-        if (!place) {
-          return { error: `Could not find a place called "${String(args.location ?? "")}". Ask for a nearby larger city.` };
+        const location = typeof args.location === "string" ? args.location.trim() : "";
+        if (!location) {
+          return { error: "No location given. Ask which city they are in, or which country or U.S. state for a wider search." };
         }
         const age = typeof args.age === "number" && args.age > 0 && args.age < 120 ? args.age : undefined;
         const sex = args.sex === "male" || args.sex === "female" ? args.sex : undefined;
+        const area = wholeArea(location);
+        if (area) {
+          const key = JSON.stringify(["area", condition.toLowerCase(), area.kind, area.name, age ?? null, sex ?? null]);
+          const cached = resultCache.get(key);
+          if (cached) return cached;
+          const result = await searchTrials({ condition, area, age, sex, limit: 3 }, fetcher);
+          return remember(key, {
+            searchedIn: `anywhere in ${area.spoken}`,
+            scope: area.kind,
+            note:
+              `The caller named a whole ${area.kind === "country" ? "country" : "state"}, so these results cover all of ${area.spoken}, ` +
+              "not the area near them. Say that, and offer to search near their city instead for closer sites.",
+            ...result,
+          });
+        }
+        const place = await locate(location);
+        if (!place) {
+          return { error: `Could not find a place called "${String(args.location ?? "")}". Ask for a nearby larger city.` };
+        }
         const key = JSON.stringify(["find", condition.toLowerCase(), place.lat, place.lon, age ?? null, sex ?? null]);
         const cached = resultCache.get(key);
         if (cached) return cached;
