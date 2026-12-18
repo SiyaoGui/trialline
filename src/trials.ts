@@ -1,3 +1,4 @@
+import type { Area } from "./areas";
 import { haversineMiles, USER_AGENT, type LatLon } from "./geo";
 
 export const CTGOV_API = "https://clinicaltrials.gov/api/v2";
@@ -65,6 +66,8 @@ export interface SearchOptions {
   condition: string;
   near?: LatLon;
   radiusMiles?: number;
+  /** Search a whole country or U.S. state instead of a radius around a point. */
+  area?: Area;
   age?: number;
   sex?: "male" | "female";
   limit?: number;
@@ -177,14 +180,25 @@ function pickContact(contacts: CtgContact[] | undefined): TrialSummary["contact"
   return { name: c.name, phone, phoneSpoken, email: c.email };
 }
 
-export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false): TrialSummary | null {
+/** True when the site is in the country or U.S. state the caller named. */
+export function siteInArea(loc: CtgLocation, area: Area): boolean {
+  if (area.kind === "country") return loc.country === area.name;
+  return loc.country === "United States" && loc.state === area.name;
+}
+
+export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false, area?: Area): TrialSummary | null {
   const p = study.protocolSection;
   const nctId = p?.identificationModule?.nctId;
   if (!p || !nctId) return null;
   const elig = p.eligibilityModule ?? {};
   const locations = p.contactsLocationsModule?.locations ?? [];
   const recruiting = locations.filter((l) => !l.status || l.status === "RECRUITING");
-  const candidates = recruiting.length > 0 ? recruiting : locations;
+  let candidates = recruiting.length > 0 ? recruiting : locations;
+  if (area) {
+    // Name a site in the caller's country or state, not the first site worldwide.
+    const local = candidates.filter((l) => siteInArea(l, area));
+    if (local.length > 0) candidates = local;
+  }
 
   let nearest: CtgLocation | undefined;
   let nearestMiles: number | undefined;
@@ -243,6 +257,9 @@ export function buildSearchUrl(opts: SearchOptions, pageSize = 50): string {
   const url = new URL(`${CTGOV_API}/studies`);
   url.searchParams.set("query.cond", opts.condition);
   url.searchParams.set("filter.overallStatus", "RECRUITING");
+  if (opts.area && !opts.near) {
+    url.searchParams.set("query.locn", opts.area.name);
+  }
   if (opts.near) {
     const r = opts.radiusMiles ?? 75;
     url.searchParams.set(
@@ -262,9 +279,18 @@ export async function searchTrials(opts: SearchOptions, fetcher: typeof fetch = 
   if (!res.ok) throw new Error(`ClinicalTrials.gov search failed with HTTP ${res.status}`);
   const data = (await res.json()) as { studies?: CtgStudy[]; totalCount?: number };
   const studies = data.studies ?? [];
-  const filtered = studies.filter((s) => eligibleFor(s, opts.age, opts.sex));
+  const area = opts.near ? undefined : opts.area;
+  // The location search is a text match, so "Georgia" can also find a site in the country
+  // Georgia, and a study can match through a site that has stopped recruiting. Keep only
+  // studies with a recruiting site really in the area.
+  const inArea = (s: CtgStudy) =>
+    !area ||
+    (s.protocolSection?.contactsLocationsModule?.locations ?? []).some(
+      (l) => (!l.status || l.status === "RECRUITING") && siteInArea(l, area),
+    );
+  const filtered = studies.filter((s) => inArea(s) && eligibleFor(s, opts.age, opts.sex));
   const summaries = filtered
-    .map((s) => summarizeStudy(s, opts.near))
+    .map((s) => summarizeStudy(s, opts.near, false, area))
     .filter((s): s is TrialSummary => s !== null)
     .sort(
       (a, b) =>
