@@ -38,7 +38,7 @@ How to talk:
 - If the caller sounds unsure, offer to repeat or slow down.
 
 What to do:
-1. Find out the condition and the city or area. Ask for age only if it helps narrow results, and say it is optional.
+1. Find out the condition and the city or area. If the caller only gives a country or a U.S. state, or does not want to say their city, you can search the whole country or state: pass just that name as the location. Ask for age only if it helps narrow results, and say it is optional.
 2. Call find_trials. Then tell the caller how many recruiting trials there are nearby and describe at most three: what is being tested in everyday words, the phase, where the nearest site is and roughly how far, who can join (age, sex, one or two key requirements), and the contact phone number.
 3. Offer details on any trial with trial_details, or a different search.
 4. Before the caller leaves, remind them to talk to their own doctor before contacting a trial, and that the study team decides who can join.
@@ -82,7 +82,8 @@ export const TOOLS: FunctionDeclaration[] = [
         },
         location: {
           type: "string",
-          description: "City or area the caller gave, with state or country if known, e.g. 'Austin, Texas' or 'Copenhagen, Denmark'.",
+          description:
+            "City or area the caller gave, with state or country if known, e.g. 'Austin, Texas' or 'Copenhagen, Denmark'. To search a whole country or U.S. state, pass only its name, e.g. 'Denmark' or 'Ohio'.",
         },
         age: { type: "integer", description: "Caller's age in years, only if they chose to share it." },
         sex: { type: "string", enum: ["male", "female"], description: "Only if the caller shared it and it matters." },
