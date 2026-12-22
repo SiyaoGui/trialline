@@ -99,7 +99,10 @@ export const TOOLS: FunctionDeclaration[] = [
       type: "object",
       properties: {
         nct_id: { type: "string", description: "The NCT number, e.g. NCT05549609." },
-        location: { type: "string", description: "The caller's city, to find the nearest site." },
+        location: {
+          type: "string",
+          description: "The caller's city, or the country or U.S. state they named, to pick a site near them.",
+        },
       },
       required: ["nct_id"],
     },
