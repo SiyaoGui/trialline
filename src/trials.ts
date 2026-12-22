@@ -55,6 +55,8 @@ export interface TrialSummary {
     facility: string;
     place: string;
     distanceMiles?: number;
+    /** Set when the caller named a country or state and the trial has no site there. */
+    outsideArea?: boolean;
   };
   /** The trial number as the voice should read it: "N C T 0 9 0 0 ...". */
   nctSpoken: string;
@@ -194,10 +196,12 @@ export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false, a
   const locations = p.contactsLocationsModule?.locations ?? [];
   const recruiting = locations.filter((l) => !l.status || l.status === "RECRUITING");
   let candidates = recruiting.length > 0 ? recruiting : locations;
+  let outsideArea = false;
   if (area) {
     // Name a site in the caller's country or state, not the first site worldwide.
     const local = candidates.filter((l) => siteInArea(l, area));
     if (local.length > 0) candidates = local;
+    else outsideArea = true;
   }
 
   let nearest: CtgLocation | undefined;
@@ -232,6 +236,7 @@ export function summarizeStudy(study: CtgStudy, near?: LatLon, detail = false, a
           facility: nearest.facility ?? "unnamed site",
           place: [nearest.city, nearest.state, nearest.country].filter(Boolean).join(", "),
           distanceMiles: nearestMiles === undefined ? undefined : Math.round(nearestMiles),
+          ...(outsideArea ? { outsideArea: true } : {}),
         }
       : undefined,
     contact,
@@ -304,12 +309,17 @@ export async function searchTrials(opts: SearchOptions, fetcher: typeof fetch = 
   };
 }
 
-export async function getTrial(nctId: string, near?: LatLon, fetcher: typeof fetch = fetch): Promise<TrialSummary | null> {
+export async function getTrial(
+  nctId: string,
+  near?: LatLon,
+  fetcher: typeof fetch = fetch,
+  area?: Area,
+): Promise<TrialSummary | null> {
   if (!/^NCT\d{8}$/i.test(nctId)) return null;
   const res = await fetcher(`${CTGOV_API}/studies/${nctId.toUpperCase()}`, {
     headers: { accept: "application/json", "user-agent": USER_AGENT },
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`ClinicalTrials.gov lookup failed with HTTP ${res.status}`);
-  return summarizeStudy((await res.json()) as CtgStudy, near, true);
+  return summarizeStudy((await res.json()) as CtgStudy, near, true, area);
 }
