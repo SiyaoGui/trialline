@@ -125,3 +125,54 @@ describe("find_trials with a whole country", () => {
     expect(String(out.error)).toContain("No location given");
   });
 });
+
+describe("trial_details with a whole country or state", () => {
+  function detailsFetcher(study: CtgStudy, urls: string[]): typeof fetch {
+    return (async (url: RequestInfo | URL) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify(study));
+    }) as typeof fetch;
+  }
+
+  it("names the recruiting site in that country without calling the geocoder", async () => {
+    const urls: string[] = [];
+    const run = createToolRunner({ fetcher: detailsFetcher(nordicTrial, urls) });
+    const out = await run("trial_details", { nct_id: "NCT09000010", location: "I'm in Denmark" });
+    const trial = out.trial as { nearestSite?: { facility: string; outsideArea?: boolean } };
+    expect(trial.nearestSite?.facility).toBe("Odense Site");
+    expect(trial.nearestSite?.outsideArea).toBeUndefined();
+    expect(out.siteIn).toBe("Denmark");
+    expect(urls.some((u) => u.includes("open-meteo"))).toBe(false);
+    await run("trial_details", { nct_id: "nct09000010", location: "denmark" });
+    expect(urls).toHaveLength(1);
+  });
+
+  it("says plainly when the trial has no site in the named country", async () => {
+    const urls: string[] = [];
+    const run = createToolRunner({ fetcher: detailsFetcher(nordicTrial, urls) });
+    const out = await run("trial_details", { nct_id: "NCT09000010", location: "Sweden" });
+    const trial = out.trial as { nearestSite?: { facility: string; outsideArea?: boolean } };
+    expect(trial.nearestSite?.outsideArea).toBe(true);
+    expect(String(out.note)).toContain("no site in Sweden");
+    expect(out.siteIn).toBeUndefined();
+  });
+
+  it("keeps the old behaviour when no location is given", async () => {
+    const urls: string[] = [];
+    const run = createToolRunner({ fetcher: detailsFetcher(nordicTrial, urls) });
+    const out = await run("trial_details", { nct_id: "NCT09000010" });
+    const trial = out.trial as { nearestSite?: { facility: string; outsideArea?: boolean } };
+    expect(trial.nearestSite?.facility).toBe("Berlin Site");
+    expect(trial.nearestSite?.outsideArea).toBeUndefined();
+    expect(out.note).toBeUndefined();
+  });
+
+  it("matches a U.S. state only for sites in the United States", async () => {
+    const urls: string[] = [];
+    const run = createToolRunner({ fetcher: detailsFetcher(diabetesTrialNear, urls) });
+    const texas = await run("trial_details", { nct_id: String(diabetesTrialNear.protocolSection?.identificationModule?.nctId), location: "Texas" });
+    expect((texas.trial as { nearestSite?: { outsideArea?: boolean } }).nearestSite?.outsideArea).toBeUndefined();
+    const ohio = await run("trial_details", { nct_id: String(diabetesTrialNear.protocolSection?.identificationModule?.nctId), location: "Ohio" });
+    expect((ohio.trial as { nearestSite?: { outsideArea?: boolean } }).nearestSite?.outsideArea).toBe(true);
+  });
+});
