@@ -1,0 +1,20 @@
+name: Live registry check
+
+# Runs the tools a call uses against the real ClinicalTrials.gov and
+# Open-Meteo APIs and checks the answers. Needs no secrets.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx tsx scripts/registry-check.ts
