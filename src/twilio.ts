@@ -108,6 +108,10 @@ export function conversationRelayTwiml(o: RelayTwimlOptions): string {
     voice: o.voice,
     interruptible: "any",
     dtmfDetection: "true",
+    // Keep the call up if the WebSocket drops (for example while the Worker is
+    // redeployed). Twilio buffers what the caller says and replays it after
+    // reconnecting to the same URL.
+    applicationReconnect: "true",
   };
   const attrText = attrString(attrs);
   const langs = (o.languages ?? [])
