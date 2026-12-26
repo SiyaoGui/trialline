@@ -9,6 +9,9 @@ export type RelayIncoming =
       callSid?: string;
       from?: string;
       customParameters?: Record<string, string>;
+      /** Sent when applicationReconnect is on: "initial" or "reconnect". */
+      connectionType?: string;
+      reconnectAttempt?: number;
     }
   | { type: "prompt"; voicePrompt: string; last?: boolean; lang?: string }
   | { type: "interrupt"; utteranceUntilInterrupt?: string; durationUntilInterruptMs?: number | string }
@@ -29,6 +32,10 @@ export interface BrainDeps {
 }
 
 const MAX_HISTORY = 60;
+
+/** Put into an empty history when the call came back after a dropped connection. */
+export const RECONNECT_NOTE =
+  "(The phone line dropped for a moment and the earlier part of this call was lost. Do not greet the caller again. Apologise briefly and ask them to repeat their condition and location.)";
 
 /** Strips characters a text-to-speech voice would read out literally. */
 export function forSpeech(text: string): string {
@@ -66,7 +73,8 @@ export class CallBrain {
         this.callSid = msg.callSid;
         const p = msg.customParameters ?? {};
         const area = [p.FromCity, p.FromState, p.FromCountry].filter(Boolean).join(", ");
-        this.callerArea = area || undefined;
+        this.callerArea = area || this.callerArea;
+        if (msg.connectionType === "reconnect") this.resume(msg.reconnectAttempt);
         break;
       }
       case "prompt": {
@@ -103,6 +111,31 @@ export class CallBrain {
     }
   }
 
+  /**
+   * The WebSocket dropped and ConversationRelay connected again. Whatever was
+   * being streamed while the socket was down never reached the caller, so if
+   * the caller is still waiting for an answer the reply is started over. If this Durable Object lost the call's
+   * history (it was restarted), the model is told so it can ask the caller to
+   * repeat instead of greeting them again.
+   */
+  private resume(attempt?: number): void {
+    this.deps.log?.("ConversationRelay reconnected, attempt", attempt ?? "?");
+    if (this.language !== "en") {
+      // The new connection starts with the languages from the TwiML; say again which one is active.
+      const code = RELAY_LANGUAGE[this.language];
+      this.deps.send({ type: "language", ttsLanguage: code, transcriptionLanguage: code });
+    }
+    const lostHistory = this.history.length === 0;
+    if (lostHistory) this.pushUser([{ text: RECONNECT_NOTE }]);
+    this.cancel();
+    // A history that ends with the caller's words (or tool results) means they never heard an answer.
+    const last = this.history[this.history.length - 1];
+    if (last?.role === "user") {
+      const turn = ++this.turn;
+      this.running = this.running.then(() => this.reply(turn));
+    }
+  }
+
   /** Tells ConversationRelay to recognise and speak another language from now on. */
   setLanguage(language: CallLanguage): void {
     if (language === this.language) return;
@@ -125,6 +158,11 @@ export class CallBrain {
   /** Waits for the reply in progress (used by tests). */
   idle(): Promise<void> {
     return this.running;
+  }
+
+  /** The socket closed: stop the reply in progress, since nothing can reach the caller now. */
+  suspend(): void {
+    this.cancel();
   }
 
   close(): void {
