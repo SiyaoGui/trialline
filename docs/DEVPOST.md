@@ -37,11 +37,11 @@ TrialLine is careful about what it won't do. It doesn't diagnose or say whether 
 - **Twilio ConversationRelay** handles the phone side: speech recognition, text-to-speech and barge-in. Our server only sends and receives text.
 - **Cloudflare Workers** answers the incoming-call webhook, checks the Twilio signature and returns TwiML that connects the call to ConversationRelay. The WebSocket URL carries a signed per-call token.
 - **A Durable Object per call** holds the WebSocket and the conversation. Each message from Twilio is its own event, so long calls don't hit a plain Worker's per-request limits. If the WebSocket drops, ConversationRelay reconnects (`applicationReconnect`) and the same Durable Object continues the conversation, saying again any answer that was cut off. The conversation lives only in memory and is dropped 20 seconds after the call ends.
-- **Gemini** writes the replies and decides when to call tools. Replies stream back to Twilio token by token, so the caller hears the first words quickly. While a tool runs, TrialLine says "One moment while I check the trial registry" so the line isn't silent.
+- **Gemini** writes the replies and decides when to call tools. Replies stream back to Twilio token by token, so the caller hears the first words quickly. While a tool runs, TrialLine says "One moment while I check the trial registry" so the line isn't silent. If no Gemini key is configured, the same conversation runs on Llama 3.3 70B through Cloudflare Workers AI instead; it needs no API key, but its replies don't stream.
 - **Tools:** `find_trials` geocodes the city (Open-Meteo), queries ClinicalTrials.gov API v2 for recruiting trials within the radius, filters by age and sex if the caller gave them, and sorts by distance to the nearest recruiting site. When the caller names only a country or a U.S. state, it skips the geocoder (there is a Denmark in South Carolina) and searches that whole area instead, keeping only trials with a recruiting site there. `trial_details` fetches one trial by NCT number and picks the site nearest the caller, or a site inside the named country or state; if the trial has none there, the tool says so and the model tells the caller. Each tool result also carries the trial number and phone number written the way they should be spoken ("N C T 0 5 5 4 9 6 0 9"), so text-to-speech never reads them as large numbers. Repeat questions in the same call reuse the earlier answer instead of querying the registry again. `set_language` switches the call between English and Spanish by sending ConversationRelay a `language` message.
 - **Barge-in:** if the caller talks over an answer, the reply in progress is cancelled and the history keeps only the part the caller actually heard, so the model doesn't think it said things nobody heard.
 
-The repository has unit tests for registry parsing, the tool loop, interruptions, signatures and TwiML (all network calls mocked), a GitHub Actions CI workflow, and a text-only call simulator that runs the real Gemini and registry calls without a phone.
+The repository has unit tests for registry parsing, the tool loop, interruptions, signatures and TwiML (all network calls mocked), a GitHub Actions CI workflow, and a text-only call simulator that runs the real Gemini and registry calls without a phone. A separate live check runs six typical caller questions against the real ClinicalTrials.gov and geocoding APIs every Monday, so a change on their side shows up before a caller hears it.
 
 ## Challenges we ran into
 
@@ -74,4 +74,4 @@ twilio, conversationrelay, cloudflare-workers, durable-objects, gemini, clinical
 
 ## How AI was used
 
-The code and text were written with Claude (Anthropic). At runtime the conversation is handled by Google Gemini.
+The code and text were written with Claude (Anthropic). At runtime the conversation is handled by Google Gemini, or by Llama 3.3 70B on Cloudflare Workers AI when no Gemini key is set.
