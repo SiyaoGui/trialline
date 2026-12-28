@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { CallBrain } from "./brain";
-import { GeminiClient } from "./gemini";
 import { createToolRunner } from "./tools";
 import type { Env } from "./index";
+import { chooseModel } from "./model";
 
 /** How long a call's history is kept after its WebSocket closes, in case ConversationRelay reconnects. */
 export const RECONNECT_GRACE_MS = 20_000;
@@ -22,13 +22,8 @@ export class CallSession extends DurableObject<Env> {
   private dropTimer?: ReturnType<typeof setTimeout>;
 
   private createBrain(): CallBrain {
-    const thinking = this.env.GEMINI_THINKING_BUDGET;
     return new CallBrain({
-      llm: new GeminiClient({
-        apiKey: this.env.GEMINI_API_KEY,
-        model: this.env.GEMINI_MODEL || "gemini-flash-latest",
-        thinkingBudget: thinking ? Number(thinking) : undefined,
-      }),
+      llm: chooseModel(this.env),
       tools: createToolRunner({ radiusMiles: Number(this.env.SEARCH_RADIUS_MILES || 75) }),
       // Always writes to the socket that is open now, so a reply survives a reconnect.
       send: (msg) => {
