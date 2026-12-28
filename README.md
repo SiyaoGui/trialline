@@ -58,6 +58,8 @@ flowchart LR
 | `src/session.ts` | Durable Object that owns one call's WebSocket |
 | `src/brain.ts` | Conversation engine: relay messages, streaming, tool loop, interruptions |
 | `src/gemini.ts` | Gemini streaming client with function calling |
+| `src/workers-ai.ts` | Fallback model client for Cloudflare Workers AI (no API key needed) |
+| `src/model.ts` | Picks Gemini or Workers AI for a call |
 | `src/trials.ts` | ClinicalTrials.gov search, distance sorting, eligibility summary |
 | `src/geo.ts` | Geocoding and distance |
 | `src/twilio.ts` | Signature checks, signed WebSocket URLs, TwiML |
@@ -65,17 +67,17 @@ flowchart LR
 
 ## Run it yourself
 
-You need a Cloudflare account (the free plan works), a Twilio account with a voice-capable number, and a Gemini API key from Google AI Studio.
+You need a Cloudflare account (the free plan works) and a Twilio account with a voice-capable number. A Gemini API key from Google AI Studio is optional: without one, the Worker uses Llama 3.3 70B on Cloudflare Workers AI through the `AI` binding in `wrangler.toml`, which needs no key and is covered by Workers AI's free daily allowance for light use.
 
 1. `npm install`, then `npx wrangler deploy`.
-2. Set three secrets on the Worker, in the Cloudflare dashboard or with `npx wrangler secret put <NAME>`:
-   - `GEMINI_API_KEY`: your Google AI Studio key
+2. Set these secrets on the Worker, in the Cloudflare dashboard or with `npx wrangler secret put <NAME>`:
+   - `GEMINI_API_KEY` (optional): your Google AI Studio key
    - `TWILIO_AUTH_TOKEN`: from the Twilio console, used to verify webhooks
    - `RELAY_SECRET`: any long random string
 3. In the Twilio console, open your phone number and set "A call comes in" to Webhook, `https://<your-worker>.workers.dev/incoming-call`, HTTP POST. ConversationRelay may require you to accept Twilio's AI/ML features addendum in the console first.
 4. Call the number.
 
-Optional settings (`wrangler.toml` vars): `GEMINI_MODEL` (default `gemini-flash-latest`), `SEARCH_RADIUS_MILES` (default 75), `TTS_PROVIDER` and `TTS_VOICE` (ConversationRelay voice), `TTS_PROVIDER_ES` and `TTS_VOICE_ES` (voice for Spanish), `GEMINI_THINKING_BUDGET`.
+Optional settings (`wrangler.toml` vars): `GEMINI_MODEL` (default `gemini-flash-latest`), `SEARCH_RADIUS_MILES` (default 75), `TTS_PROVIDER` and `TTS_VOICE` (ConversationRelay voice), `TTS_PROVIDER_ES` and `TTS_VOICE_ES` (voice for Spanish), `GEMINI_THINKING_BUDGET`, `WORKERS_AI_MODEL` (default `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), `LLM_PROVIDER` (set to `workers-ai` to use Workers AI even when a Gemini key is set).
 
 ## Development
 
@@ -135,3 +137,5 @@ MIT. See [LICENSE](LICENSE).
   - Next: unchanged. Put the Gemini key in the repository secrets, run the simulated call, then deploy, connect a Twilio trial number and make real calls.
 - **2026-12-26**: Read the current ConversationRelay WebSocket and TwiML docs and checked them against the code. The message formats we send and handle still match. One gap: a dropped WebSocket used to end the call with a failed status. The TwiML now sets `applicationReconnect="true"`, and the Durable Object keeps the conversation for 20 seconds after a socket closes. When a `setup` message arrives with `connectionType: "reconnect"`, the same call continues. An answer that was cut off is generated again and the Spanish setting is sent again. If the Durable Object itself was restarted, the model is told the earlier part of the call was lost, so it asks the caller to repeat instead of greeting them a second time. Left Twilio's Turn Detection off, because the docs say it isn't a HIPAA-eligible service and callers here describe their health. 5 new tests; all 51 pass.
   - Next: unchanged. Put the Gemini key in the repository secrets, run the simulated call, then deploy, connect a Twilio trial number and make real calls.
+- **2026-12-27**: The Worker no longer needs a Gemini key to answer calls. The missing Gemini key has held up deployment for three weeks, so there is now a second model client, `src/workers-ai.ts`, that runs Llama 3.3 70B on Cloudflare Workers AI through the Worker's `AI` binding. A binding needs no API key, only the Cloudflare account the Worker is deployed to. `src/model.ts` picks Gemini when `GEMINI_API_KEY` is set and Workers AI otherwise (`LLM_PROVIDER=workers-ai` forces it). The call history stays in Gemini's format; the new client turns it into chat messages, gives each tool call an id and matches each tool response to it, then turns the model's answer back into Gemini-style parts, so `CallBrain` is unchanged. It reads both reply formats Workers AI uses for tool calls, and when the model writes a tool call as JSON text instead, that text is run as the tool call and never read out to the caller. This client does not stream, so the first words of a reply come later than with Gemini. The filler line still covers the wait during registry lookups. 7 new tests (58 in total) pass, including a full turn through `CallBrain` with a fake binding. Not deployed yet, so nothing here has been tried against the real Workers AI service.
+  - Next: deploy to Cloudflare and check one simulated turn against real Workers AI, then connect a Twilio trial number and make real calls. With a Gemini key, compare time to first word between the two models.
