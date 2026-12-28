@@ -1,5 +1,6 @@
 import { WELCOME_GREETING } from "./prompt";
 import { CallSession } from "./session";
+import type { AiBinding } from "./workers-ai";
 import {
   conversationRelayTwiml,
   isValidRelayToken,
@@ -12,7 +13,12 @@ export { CallSession };
 
 export interface Env {
   CALL_SESSION: DurableObjectNamespace<CallSession>;
-  GEMINI_API_KEY: string;
+  GEMINI_API_KEY?: string;
+  /** Workers AI binding; used when there is no Gemini key. */
+  AI?: AiBinding;
+  WORKERS_AI_MODEL?: string;
+  /** "workers-ai" forces Workers AI even when a Gemini key is set. */
+  LLM_PROVIDER?: string;
   GEMINI_MODEL?: string;
   GEMINI_THINKING_BUDGET?: string;
   SEARCH_RADIUS_MILES?: string;
