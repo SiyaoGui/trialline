@@ -13,11 +13,17 @@ class_name = "CallSession"
 tag = "v1"
 new_sqlite_classes = ["CallSession"]
 
+# Workers AI, used for the conversation when GEMINI_API_KEY is not set.
+# No key needed; free accounts get a daily allowance.
+[ai]
+binding = "AI"
+
 [vars]
 GEMINI_MODEL = "gemini-flash-latest"
 SEARCH_RADIUS_MILES = "75"
+WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
 # Secrets (set in the Cloudflare dashboard or with `wrangler secret put`):
-#   GEMINI_API_KEY     Google AI Studio key
+#   GEMINI_API_KEY     Google AI Studio key (optional: without it, Workers AI answers)
 #   TWILIO_AUTH_TOKEN  used to check that webhook requests really come from Twilio
 #   RELAY_SECRET       any long random string; signs the WebSocket URL handed to Twilio
