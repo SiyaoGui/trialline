@@ -59,7 +59,7 @@ flowchart LR
 | `src/brain.ts` | Conversation engine: relay messages, streaming, tool loop, interruptions |
 | `src/gemini.ts` | Gemini streaming client with function calling |
 | `src/workers-ai.ts` | Fallback model client for Cloudflare Workers AI (no API key needed) |
-| `src/model.ts` | Picks Gemini or Workers AI for a call |
+| `src/model.ts` | Picks the model for a call, and moves a call from Gemini to Workers AI if Gemini fails |
 | `src/trials.ts` | ClinicalTrials.gov search, distance sorting, eligibility summary |
 | `src/geo.ts` | Geocoding and distance |
 | `src/twilio.ts` | Signature checks, signed WebSocket URLs, TwiML |
@@ -67,7 +67,7 @@ flowchart LR
 
 ## Run it yourself
 
-You need a Cloudflare account (the free plan works) and a Twilio account with a voice-capable number. A Gemini API key from Google AI Studio is optional: without one, the Worker uses Llama 3.3 70B on Cloudflare Workers AI through the `AI` binding in `wrangler.toml`, which needs no key and is covered by Workers AI's free daily allowance for light use.
+You need a Cloudflare account (the free plan works) and a Twilio account with a voice-capable number. A Gemini API key from Google AI Studio is optional: without one, the Worker uses Llama 3.3 70B on Cloudflare Workers AI through the `AI` binding in `wrangler.toml`, which needs no key and is covered by Workers AI's free daily allowance for light use. With both set up, Gemini answers first and Workers AI takes over a call if a Gemini request fails before it has said anything, for example when the free Gemini quota runs out.
 
 1. `npm install`, then `npx wrangler deploy`.
 2. Set these secrets on the Worker, in the Cloudflare dashboard or with `npx wrangler secret put <NAME>`:
@@ -139,3 +139,5 @@ MIT. See [LICENSE](LICENSE).
   - Next: unchanged. Put the Gemini key in the repository secrets, run the simulated call, then deploy, connect a Twilio trial number and make real calls.
 - **2026-12-27**: The Worker no longer needs a Gemini key to answer calls. The missing Gemini key has held up deployment for three weeks, so there is now a second model client, `src/workers-ai.ts`, that runs Llama 3.3 70B on Cloudflare Workers AI through the Worker's `AI` binding. A binding needs no API key, only the Cloudflare account the Worker is deployed to. `src/model.ts` picks Gemini when `GEMINI_API_KEY` is set and Workers AI otherwise (`LLM_PROVIDER=workers-ai` forces it). The call history stays in Gemini's format; the new client turns it into chat messages, gives each tool call an id and matches each tool response to it, then turns the model's answer back into Gemini-style parts, so `CallBrain` is unchanged. It reads both reply formats Workers AI uses for tool calls, and when the model writes a tool call as JSON text instead, that text is run as the tool call and never read out to the caller. This client does not stream, so the first words of a reply come later than with Gemini. The filler line still covers the wait during registry lookups. 7 new tests (58 in total) pass, including a full turn through `CallBrain` with a fake binding. Not deployed yet, so nothing here has been tried against the real Workers AI service.
   - Next: deploy to Cloudflare and check one simulated turn against real Workers AI, then connect a Twilio trial number and make real calls. With a Gemini key, compare time to first word between the two models.
+- **2026-12-31**: Calls now switch to Workers AI when Gemini fails. Gemini's free tier has a daily quota and answers HTTP 429 once it is used up; until now every turn after that got the "Sorry, I had trouble with that" line, which could easily happen during judging if several people call on the same day. When both a Gemini key and the Workers AI binding are present, `src/model.ts` now wraps them in a `FallbackStreamer`: if Gemini fails before returning anything, the same request goes to Workers AI, and the rest of that call stays on Workers AI so later turns don't wait on Gemini again. If Gemini fails partway through a reply, the error is passed on as before, because retrying would make the caller hear the start of the answer twice. A request the caller interrupted is never retried. Each switch is written to the Worker log. 6 new tests (64 in total) pass, including a whole turn where Gemini answers 429 and the caller still hears the trial count. The dry-run build is 50 KiB. Still not deployed.
+  - Next: deploy to Cloudflare and check one simulated turn against real Workers AI, then connect a Twilio trial number and make real calls.
