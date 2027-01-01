@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CallBrain, type RelayOutgoing } from "../src/brain";
 import { GeminiClient, type GeminiContent } from "../src/gemini";
-import { chooseModel } from "../src/model";
+import { chooseModel, FallbackStreamer } from "../src/model";
 import { TOOLS } from "../src/prompt";
 import { type AiBinding, partsFromOutput, toChatMessages, toolCallInText, WorkersAiClient } from "../src/workers-ai";
 
@@ -129,7 +129,8 @@ describe("WorkersAiClient with CallBrain", () => {
 describe("chooseModel", () => {
   const ai: AiBinding = { run: async () => ({}) };
   it("uses Gemini when a key is set and Workers AI otherwise", () => {
-    expect(chooseModel({ GEMINI_API_KEY: "k", AI: ai } as never)).toBeInstanceOf(GeminiClient);
+    expect(chooseModel({ GEMINI_API_KEY: "k", AI: ai } as never)).toBeInstanceOf(FallbackStreamer);
+    expect(chooseModel({ GEMINI_API_KEY: "k" } as never)).toBeInstanceOf(GeminiClient);
     expect(chooseModel({ AI: ai } as never)).toBeInstanceOf(WorkersAiClient);
     expect(chooseModel({ GEMINI_API_KEY: "k", AI: ai, LLM_PROVIDER: "workers-ai" } as never)).toBeInstanceOf(WorkersAiClient);
     expect(() => chooseModel({} as never)).toThrow(/No model configured/);
