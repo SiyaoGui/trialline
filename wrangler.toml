@@ -18,6 +18,10 @@ new_sqlite_classes = ["CallSession"]
 [ai]
 binding = "AI"
 
+# Keep request logs and console output in the Cloudflare dashboard (free plan allowance).
+[observability]
+enabled = true
+
 [vars]
 GEMINI_MODEL = "gemini-flash-latest"
 SEARCH_RADIUS_MILES = "75"
