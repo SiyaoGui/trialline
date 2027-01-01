@@ -23,7 +23,7 @@ export class CallSession extends DurableObject<Env> {
 
   private createBrain(): CallBrain {
     return new CallBrain({
-      llm: chooseModel(this.env),
+      llm: chooseModel(this.env, (...args) => console.log("[model]", ...args)),
       tools: createToolRunner({ radiusMiles: Number(this.env.SEARCH_RADIUS_MILES || 75) }),
       // Always writes to the socket that is open now, so a reply survives a reconnect.
       send: (msg) => {
